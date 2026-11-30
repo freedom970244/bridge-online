@@ -1,0 +1,30 @@
+1. Upstash Redis 即時狀態快取
+
+直接以 room_id 為核心把狀態存成 JSON，避免拆成多個雜湊或關聯結構。
+
+    牌局熱狀態（bridge:room:{room_id}:state）
+
+        存整包序列化後的 GameState JSON，包含 room_id、board_no、seq、phase、dealer、
+        turn_seat、vulnerability、hands、play_array（52 格陣列）、play_count、
+        auction、contract、dummy_revealed、current_trick、completed_tricks、
+        tricks_won、score。
+
+        每次 step() 成功後覆寫整份 JSON，並讓 seq 遞增。
+
+    單房操作鎖（bridge:room:{room_id}:lock）
+
+        設短 TTL（例如 5 秒）的互斥旗標，確保同一房間同時收到兩個 BID 或 PLAY_CARD 時依序排隊，
+        不會互相覆蓋 play_array 或 seq。
+
+    玩家重連索引（bridge:user:{user_id}:session）
+
+        存輕量 JSON，例如 {"room_id": "...", "seat": "S", "updated_at": 1732966680}，
+        方便玩家重新連上 WebSocket 或刷新 PWA 時秒回房間與座位。
+
+2. Supabase 牌局紀錄儲存
+
+直接把每副牌結束後的完整紀錄
+包成一份 Board Record JSON 存起來：
+用 Supabase 作為單一文件存放處，每副牌只存一包 JSON 文件
+（含 room_id、board_no、ended_at 與上述完整 record 物件），
+讀取時直接依 room_id 與 board_no 抓整份 JSON 回放或算總分，不用拆明細表。

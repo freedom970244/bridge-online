@@ -1,0 +1,40 @@
+專案根目錄（設定檔）
+
+package.json：相依套件只有 React 18、Zustand（狀態管理）和 Vite 5、TypeScript，另有 dev、build、preview 三個指令。
+vite.config.ts：啟用 React 外掛，並把 /ws 代理到 ws://localhost:8000。
+tsconfig.json、index.html、README.md：基本設定、入口網頁（繁體中文、手機視窗設定）和簡短說明。
+
+public/（PWA 相關）
+
+manifest.webmanifest：App 名稱、顏色、圖示。
+icon.svg：佔位用的黑桃圖示。
+sw.js：service worker，網路優先、失敗時用快取，WebSocket 連線不快取。
+目錄結構裡提到的音效檔還沒放。
+
+src/types/index.ts
+
+定義花色、點數、座位、叫品、定約、Snapshot（牌桌快照），以及前後端的訊息格式（JOIN_ROOM、MAKE_BID、PLAY_CARD、SYNC_STATE、SNAPSHOT 等）。這是前後端的資料契約，後端要對齊的就是這份。
+
+src/ws/client.ts
+
+WebSocket 客戶端：連線、送訊息、斷線後逐次拉長間隔的自動重連，並提供組出連線網址的函式。
+
+src/store/gameStore.ts
+
+唯一的全域狀態：連線狀態、入座資訊、目前快照、選取中的牌、錯誤訊息。
+負責 session 儲存、seq 比對（舊包丟棄），以及送出叫牌、出牌的動作。
+
+src/components/
+
+common/：JoinPanel（入座畫面）、StatusBar（連線、定約、墩數、主題切換）、CardFace（單張牌的外觀）。
+table/TableView.tsx：牌桌主畫面，換算四家位置、中央區域、夢家區，並判斷夢家輪到時由莊家代出。
+hand/Hand.tsx：手牌列，含兩段式出牌和跟花停用。
+bidding/：BiddingBox（叫牌盒）和 BidTable（叫牌紀錄表）。
+
+其他
+
+layouts/ResponsiveLayout.tsx：頂端狀態列加主畫面的外框，直向或橫向版面由樣式表處理。
+App.tsx：沒入座就顯示入座畫面，入座後顯示牌桌。
+main.tsx：進入點，正式版才註冊 service worker。
+styles.css：所有樣式，含深淺色主題、牌桌配置、手機版斷點。
+vite-env.d.ts：Vite 的型別宣告。

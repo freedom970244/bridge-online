@@ -118,7 +118,13 @@ class BoardScore:
     contract_made: bool | None = None
     tricks_diff: int = 0
 
-
+@dataclass(frozen=True)
+class ScoreResult:
+    ns_score: int = 0
+    ew_score: int = 0
+    tricks_delta: int = 0
+    made: bool = False
+    
 @dataclass
 class GameState:
     """Server 端權威牌局狀態。"""

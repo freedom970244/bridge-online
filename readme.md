@@ -1,3 +1,6 @@
+運行server端測試指令
+e:\anaconda3\envs\tf_gpu_312\python.exe -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
 用瀏覽器開 http://localhost:5173/。
 輸入暱稱，座位選「南」，按「入座」。
 看右上狀態列：綠點「已連線」就表示前後端接通了，接著會出現你的 13 張牌和叫牌盒。
