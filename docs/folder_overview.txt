@@ -1,0 +1,59 @@
+bridge-online/
+├── backend/              # Python 後端服務（狀態機、WebSocket、儲存與事件）
+├── frontend/             # 網頁前端（手機/桌機響應式 UI、牌桌、叫牌盒、WS 客戶端）
+├── shared/               # 前後端共用的型別定義、常數與資料契約（JSON Schema / 範例）
+├── workers-go/           # （預留）未來抽換或新增的 Go 服務（如連線閘道、計分/分析 Worker）
+├── deploy/               # 部署設定（Docker Compose、fly.toml、CI/CD 工作流程）
+└── docs/                 # 架構說明、WebSocket 事件協定與牌局狀態機文件
+
+--------------------------------------------------------
+backend/
+├── app/
+│   ├── main.py               # FastAPI 應用程式進入點、生命週期與路由掛載
+│   ├── config.py             # 環境變數設定（Port、Redis/DB 連線、逾時秒數）
+│   │
+│   ├── domain/               # 核心領域邏輯（純 Python，不碰 FastAPI/WebSocket）
+│   │   ├── models.py         # Suit、Rank(2..10,J,Q,K,A)、Seat、Card、PlayRecord、GameState
+│   │   ├── deck.py           # 不重複洗牌與發牌（四家各 13 張，拿到即所需順序）
+│   │   ├── bidding.py        # 叫牌規則驗證、Pass/DBL/RDBL、定約與莊家/夢家判定
+│   │   ├── trick.py          # 跟花檢查、52 長度出牌陣列寫入、墩次與贏墩判定
+│   │   ├── scoring.py        # 成局/超墩/宕墩/身價計分、IMP/MP 結算
+│   │   ├── projection.py     # 依玩家視角遮罩/投影狀態（只給該看到的牌）
+│   │   └── engine.py         # 狀態轉換主入口（接收 Action -> 產出新 State + Events）
+│   │
+│   ├── application/          # 應用層流程協調（串接 Domain、Store、Timer、EventBus）
+│   │   ├── room_service.py   # 房間建立、入座、離座、開局、單房鎖定與 seq 推進
+│   │   ├── sync_service.py   # 斷線重連、Session 續接、SYNC_STATE 快照對齊
+│   │   └── event_bus.py      # 領域事件分發（供計分、牌譜紀錄、未來事件佇列使用）
+│   │
+│   ├── infrastructure/       # 外部基礎設施實作（可替換/強化）
+│   │   ├── ws/               # WebSocket 連線管理、身分/座位綁定、事件收發
+│   │   ├── store/            # 牌局狀態儲存介面（Memory / Redis）與牌譜持久化
+│   │   ├── timer/            # 出牌/叫牌逾時排程器介面與實作
+│   │   └── security/         # Token 驗證、Origin 檢查、Rate Limiter 介面
+│   │
+│   └── api/                  # REST API（健康檢查 `/health`、戰績/牌譜查詢等）
+│
+└── tests/                    # pytest 單元與整合測試
+    ├── test_deck_and_play.py # 洗牌不重複、52 出牌陣列、13 張手牌移除與順序
+    ├── test_bidding.py       # 叫牌合法性與流局/定約邊界
+    └── test_trick_scoring.py # 跟花、吃墩、計分與重連同步
+
+--------------------------------------------------------
+frontend/
+├── public/                   # PWA manifest、icon、音效檔
+├── src/
+│   ├── types/                # Card、Suit、Rank、Seat、WS 訊息與 Snapshot 型別
+│   ├── ws/                   # WebSocket 客戶端、自動重連、seq 對齊與事件分發
+│   ├── store/                # 前端牌桌狀態（13 張手牌陣列、叫牌紀錄、目前墩、連線狀態）
+│   ├── components/
+│   │   ├── table/            # 牌桌主畫面、四方座位（N/E/S/W）、攤牌夢家區、收墩動畫
+│   │   ├── hand/             # 13 張手牌列（維持發牌順序、點選/出牌防誤觸、鍵盤/觸控支援）
+│   │   ├── bidding/          # 叫牌盒（Bidding Box）與叫牌紀錄表
+│   │   └── common/           # 房間加入/重連提示、規則/牌譜面板、主題切換
+│   ├── layouts/              # 手機直向與桌機橫向自適應版面配置
+│   ├── App.tsx               # 主畫面組裝
+│   └── main.tsx              # 進入點與 PWA 註冊
+└── package.json
+
+--------------------------------------------------------

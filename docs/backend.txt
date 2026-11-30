@@ -1,0 +1,118 @@
+backend/app/domain 是整個橋牌系統的純領域核心（Pure Domain Core）。它只依賴 Python 標準庫與資料模型（如 dataclasses / Enum），不依賴 FastAPI、WebSocket、Redis、資料庫或時間/網路 I/O。
+
+這樣切分的好處是：
+
+    規則可獨立測試：不用起伺服器或資料庫就能用 pytest 驗證叫牌、跟花、吃墩、計分與 52 陣列狀態。
+
+    後續抽換/擴充彈性高：狀態轉換清楚、輸入輸出明確，未來要加新玩法、做牌譜重播，或把特定計算抽換成 Go 服務時，邊界非常乾淨。
+
+以下說明 backend/app/domain/ 底下各模組的職責、核心介面與依賴方向。
+一、 模組依賴關係總覽
+
+依賴方向必須是單向由下而上（禁止循環依賴）：
+Plaintext
+
+models.py
+  ├── deck.py
+  ├── bidding.py
+  ├── trick.py
+  ├── scoring.py
+  └── projection.py
+        └── engine.py   (統籌狀態轉換與產出 Domain Events)
+
+    models.py 位於最底層，定義所有基礎型別與狀態結構。
+
+    deck.py、bidding.py、trick.py、scoring.py、projection.py 只依賴 models.py（以及各自需要的輕量型別），彼此不互相綁死。
+
+    engine.py 位於領域層頂部，負責把動作（Action）分派給對應規則模組、更新 GameState、遞增 seq，並回傳「新狀態 + 領域事件」。
+
+二、 各模組職責與核心函式介面
+1. models.py：領域資料模型與常數定義
+
+    職責：定義牌面、方位、叫品、定約、出牌紀錄、牌局狀態、玩家動作與領域事件結構。固定點數順序為 2..10, J, Q, K, A。
+
+    核心結構與介面：
+
+        Suit（C, D, H, S）、Rank（2..14，對應 2..10, J, Q, K, A）、Seat（N, E, S, W）、Phase（WAITING, BIDDING, PLAYING, FINISHED）。
+
+        Card(suit: Suit, rank: Rank)。
+
+        PlayRecord(step: int, seat: Seat, card: Card)：放入 Server 端長度 52 出牌陣列的元素。
+
+        Contract(level: int, strain: Suit | Literal["NT"], doubled: int, declarer: Seat, dummy: Seat)。
+
+        GameState：包含 room_id、board_no、seq、phase、dealer、vul、turn_seat、hands（四家各初始/剩餘手牌，依取得順序排列）、play_array: list[PlayRecord | None]（長度 52）、play_count: int、auction、current_trick、tricks_won、score 等。
+
+        DomainEvent：如 BidMade、CardPlayed、DummyRevealed、TrickCompleted、BoardFinished。
+
+2. deck.py：不重複洗牌與發牌
+
+    職責：使用不重複的隨機抽取/洗牌機制產生 52 張牌，按所需順序分配給四家（各 13 張），確保無重複、無遺漏，且拿到即為所需順序（免額外排序）。
+
+    核心函式介面：
+
+        create_shuffled_deck(rng: random.Random | None = None) -> list[Card]：回傳不重複的 52 張牌序列。
+
+        deal_hands(deck: list[Card]) -> dict[Seat, list[Card]]：依指定順序切分/分配成四家各 13 張手牌清單。
+
+        validate_deck_integrity(hands: dict[Seat, list[Card]]) -> bool：檢查總數 52 張且不重複（測試與除錯防呆用）。
+
+3. bidding.py：叫牌規則驗證與定約判定
+
+    職責：驗證叫牌動作是否合法（輪到誰叫、叫品階數與花色是否高於前一個有效叫品、DBL / RDBL 是否符合對象與時機）、判斷叫牌是否結束（連續三次 PASS 或首輪四家皆 PASS），並計算最終定約、莊家（Declarer）與夢家（Dummy）。
+
+    核心函式介面：
+
+        is_valid_call(state: GameState, seat: Seat, call: BidCall) -> tuple[bool, str | None]：檢查叫品合法性，不合法時回傳錯誤碼（如 NOT_YOUR_TURN、INVALID_BID）。
+
+        apply_bid(state: GameState, seat: Seat, call: BidCall) -> BiddingOutcome：更新叫牌序列、下一個叫牌方位，並回傳是否結束叫牌或流局。
+
+        resolve_contract(auction: list[BidRecord], dealer: Seat) -> Contract | None：從叫牌歷史推導最終定約、莊家與夢家。
+
+4. trick.py：跟花驗證、52 出牌陣列寫入與吃墩判定
+
+    職責：驗證出牌合法性（階段是否為 PLAYING、是否輪到該方或莊家代打夢家、手牌是否持有該張牌、首攻花色跟花規則）；寫入 Server 端長度 52 的 play_array 並從對應手牌移除該張牌（維持其餘牌順序）；每 4 張牌依王牌/無王與點數（2..10, J, Q, K, A）判定贏墩者。
+
+    核心函式介面：
+
+        is_valid_play(state: GameState, actor_seat: Seat, card: Card) -> tuple[bool, str | None]：驗證出牌權限、持有狀態與跟花規則。
+
+        apply_card_play(state: GameState, seat: Seat, card: Card) -> PlayOutcome：更新手牌、寫入 play_array[play_count]、play_count += 1、current_trick，並回傳是否觸發夢家攤牌或一墩完成。
+
+        determine_trick_winner(trick_cards: list[tuple[Seat, Card]], trump: Suit | None) -> Seat：依首攻花色、王牌（若有）與 Rank 大小（2..10, J, Q, K, A）回傳贏得該墩的方位。
+
+5. scoring.py：橋牌計分與賽制換算
+
+    職責：在一手牌完成（打完 13 墩或宣告剩餘墩數成立）後，依定約階數、花色/NT、加倍狀態（未加倍 / Double / Redouble）、身價（Vulnerability）與實際吃墩數計算得分（成局/超墩/宕墩），並提供 IMP / MP 等賽制換算介面。
+
+    核心函式介面：
+
+        score_board(contract: Contract, vul_ns: bool, vul_ew: bool, declarer_tricks: int) -> BoardScore：回傳南北方與東西方得分明細。
+
+        calculate_imps(score_a: int, score_b: int) -> int：計算兩隊分差對應的 IMP。
+
+6. projection.py：依視角投影與遮罩（Privacy & View Filter）
+
+    職責：將 Server 端完整 GameState 轉換為特定玩家、夢家攤牌狀態或旁觀者可看到的視角資料，確保未公開手牌不外洩，同時讓 Client 端拿到自己的手牌清單（維持現有順序）。
+
+    核心函式介面：
+
+        project_for_seat(state: GameState, viewer_seat: Seat) -> PlayerView：回傳該玩家自己的手牌清單、攤牌後的夢家手牌（未攤牌則為 None）、各家剩餘牌數、叫牌紀錄、目前墩牌、52 陣列已出牌進度與 seq。
+
+        project_for_spectator(state: GameState) -> SpectatorView：回傳旁觀者可見的公開牌局資訊。
+
+7. engine.py：領域狀態轉換統籌入口
+
+    職責：提供單一純函式入口 step(state: GameState, command: DomainCommand) -> StepResult，協調 bidding.py、trick.py、scoring.py 完成狀態推進，確保每次合法變更都遞增 seq 並產出對應 DomainEvent；若驗證失敗則不修改原狀態並回傳拒絕原因。
+
+    核心函式介面：
+
+        step(state: GameState, command: DomainCommand) -> StepResult：接收指令（叫牌、出牌、開局等），回傳 StepResult(accepted: bool, next_state: GameState, events: list[DomainEvent], error_code: str | None)。
+
+三、 與 application/、infrastructure/ 及未來 Go 抽換的銜接點
+
+    application/ 呼叫 engine.step(...)：取得單房鎖後讀取最新 GameState 交給 engine.step，拿到 next_state 與 events 後，再交由 store 儲存與 event_bus 分發。
+
+    projection.py 在發送前呼叫：infrastructure/ws 廣播前呼叫 project_for_seat(...)，確保每個連線只收到自己權限內的牌面資訊。
+
+    未來抽換 Go 模組時：若要把 scoring.py、雙明手分析或特定驗證抽成 Go 服務，engine.py 或 application/ 只需透過明確的資料契約呼叫對應服務，不需改寫 models.py 的核心欄位語意。
