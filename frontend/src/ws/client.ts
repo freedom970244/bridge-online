@@ -27,5 +27,5 @@ export class WSClient {
   close() { this.stopped = true; this.ws?.close() }
 }
 
-export const wsUrl = (room: string) =>
-  `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${encodeURIComponent(room)}`
+export const wsUrl = () =>
+  `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/room`

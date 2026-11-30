@@ -185,17 +185,22 @@ app = FastAPI()
 rooms: dict[str, Room] = {}
 
 
-@app.websocket("/ws/{room_id}")
-async def ws_endpoint(ws: WebSocket, room_id: str):
+@app.websocket("/ws/room")
+async def ws_endpoint(ws: WebSocket):
     await ws.accept()
-    room, me = rooms.setdefault(room_id, Room()), None
+    room, me = None, None
     try:
         while True:
             m = json.loads(await ws.receive_text()); t = m.get("type")
             if t == "JOIN_ROOM":
+                room_id = str(m.get("room", ""))
+                if not room_id:
+                    await ws.send_text(json.dumps({"type": "ERROR", "message": "房間代碼錯誤"}))
+                    continue
+                room = rooms.setdefault(room_id, Room())
                 me = await room.join(ws, m) or me
                 if me: asyncio.create_task(room.drive())
-            elif not me:
+            elif not me or room is None:
                 await ws.send_text(json.dumps({"type": "ERROR", "message": "請先 JOIN_ROOM"}))
             elif t == "SYNC_STATE":
                 await room.send(me)
@@ -208,6 +213,6 @@ async def ws_endpoint(ws: WebSocket, room_id: str):
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
-        h = room.humans.get(me) if me else None
+        h = room.humans.get(me) if room and me else None
         if h and h["ws"] is ws:
             h["ws"] = None; await room.broadcast()

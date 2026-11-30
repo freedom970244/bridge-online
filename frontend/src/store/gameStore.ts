@@ -16,7 +16,8 @@ interface S {
 }
 
 let client: WSClient | null = null
-const SK = 'bridge.session'
+const sessionKey = ({ room, seat }: JoinInfo) =>
+  `bridge.session:${encodeURIComponent(room)}:${seat}`
 
 export const useGame = create<S>((set, get) => ({
   conn: 'closed', join: null, snap: null, selected: null, error: null,
@@ -24,12 +25,13 @@ export const useGame = create<S>((set, get) => ({
   enter(join) {
     client?.close()
     set({ join, snap: null, error: null })
-    client = new WSClient(wsUrl(join.room), {
+    const sk = sessionKey(join)
+    client = new WSClient(wsUrl(), {
       onState: conn => set({ conn }),
       // 每次（重）連線：憑 session 重新認領座位，Server 會回最新快照
-      onOpen: () => client?.send({ type: 'JOIN_ROOM', ...join, session: localStorage.getItem(SK) ?? undefined }),
+      onOpen: () => client?.send({ type: 'JOIN_ROOM', ...join, session: localStorage.getItem(sk) ?? undefined }),
       onMsg: (m: ServerMsg) => {
-        if (m.type === 'JOINED') localStorage.setItem(SK, m.session)
+        if (m.type === 'JOINED') localStorage.setItem(sk, m.session)
         else if (m.type === 'ERROR') set({ error: m.message })
         else if (m.type === 'SNAPSHOT') {
           const cur = get().snap
