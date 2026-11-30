@@ -1,0 +1,43 @@
+# ===== Node / Vite（frontend）=====
+node_modules/
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.vite/
+.eslintcache
+coverage/
+
+# ===== Python（後端 / mock server）=====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# ===== 環境變數與機敏資料 =====
+.env
+.env.*
+!.env.example
+
+# ===== 編輯器 / 系統 =====
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ===== 其他 =====
+*.log
+*.zip
